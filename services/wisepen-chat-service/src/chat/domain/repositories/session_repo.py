@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Optional, List, Tuple
+from typing import List, Tuple
 from datetime import datetime
 from chat.domain.entities import ChatSession, ResourceAttachmentRef, TemporaryAttachmentRef
 
@@ -17,29 +17,10 @@ class SessionRepository(ABC):
     async def get_session_for_user(self, session_id: str, user_id: str) -> ChatSession: pass
 
     @abstractmethod
-    async def get_session_attachments(self, session_id: str, user_id: str) -> Tuple[Optional[List[TemporaryAttachmentRef]], Optional[List[ResourceAttachmentRef]]]: pass
-
-    @abstractmethod
-    async def list_sessions_for_user(self, user_id: str, page: int, size: int) -> Tuple[List[ChatSession], int]: pass
+    async def get_session_attachments(self, session_id: str, user_id: str) -> Tuple[List[TemporaryAttachmentRef], List[ResourceAttachmentRef]]: pass
 
     @abstractmethod
     async def update_session_summary(self, session_id: str, current_summary: str, summary_updated_at: datetime) -> None: pass
 
     @abstractmethod
-    async def delete_session(self, session_id: str, user_id: str) -> None: pass
-
-    @abstractmethod
-    async def rename_session(self, session_id: str, user_id: str, new_title: str) -> ChatSession: pass
-
-    @abstractmethod
-    async def set_session_pinned(self, session_id: str, user_id: str, is_pinned: bool) -> ChatSession: pass
-
-    @abstractmethod
-    async def set_session_agent(
-        self,
-        session_id: str,
-        user_id: str,
-        agent_id: str | None,
-        agent_version: int | None,
-    ) -> ChatSession:
-        pass
+    async def update_session_title(self, session_id: str, new_title: str) -> ChatSession: pass

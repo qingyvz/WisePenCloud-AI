@@ -154,7 +154,7 @@ class ChatTurnFinalizer:
             if not new_title:
                 return
 
-            await self.session_repo.rename_session(session_id, user_id, new_title)
+            await self.session_repo.update_session_title(session_id, new_title)
         except Exception as e:
             error("chat title generation failed.", session_id=session_id, exc=e)
 

@@ -3,6 +3,7 @@ from typing import Dict, Any, Optional
 from common.logger import error
 
 from chat.core.config.app_settings import settings
+from chat.core.persistence.mongo.message_repository import MongoMessageRepository
 from chat.application.tools.core import (
     ToolDefinition,
     ToolExecutionError,
@@ -11,7 +12,6 @@ from chat.application.tools.core import (
     ToolPolicy,
     ToolRiskLevel,
 )
-from chat.domain.repositories import MessageRepository
 
 
 class GetHistoricalChatMessagesTool:
@@ -20,7 +20,7 @@ class GetHistoricalChatMessagesTool:
     Schema 中不暴露 session_id，该字段由系统通过 context 强注入，防止 LLM 幻觉伪造导致越权访问。
     """
 
-    def __init__(self, message_repo: MessageRepository) -> None:
+    def __init__(self, message_repo: MongoMessageRepository) -> None:
         self._message_repo = message_repo
         # session_id 故意不暴露，由系统通过 context 注入
         parameters_schema: Dict[str, Any] = {
