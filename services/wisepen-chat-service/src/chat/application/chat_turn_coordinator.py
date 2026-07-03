@@ -11,6 +11,7 @@ from chat.application.token_counter import TokenCounter
 from chat.domain.interfaces.llm import TextCompletionProvider
 from chat.domain.interfaces.memory import MemoryProvider
 from chat.domain.repositories import SessionRepository, MessageRepository, HotContextRepository, ModelRepository, ProviderRepository
+from chat.domain.error_codes import ChatErrorCode
 from common.core.exceptions import ServiceException
 from chat.application.chat_context_assembler import ChatContextAssembler
 from chat.application.query_loop_runtime import QueryLoopRuntime
@@ -19,7 +20,6 @@ from chat.application.agents import (
     DefaultAgentResolver,
 )
 from chat.application.events import StepFinishEvent, ErrorEvent
-from chat.api.vercel_sse_mapper import to_vercel_sse
 from chat.application.chat_turn_finalizer import ChatTurnFinalizer
 from chat.application.tools.skill_tools.utils.skill_matcher import SkillMatcher
 from chat.application.tools.core import ToolRegistry
@@ -83,7 +83,7 @@ class ChatTurnCoordinator:
             user_id: str,
             session_id: str,
             user_query: str,
-            background_tasks: BackgroundTasks,
+            background_tasks: BackgroundTasks | None,
             model_id: PydanticObjectId,
             provider_id: Optional[PydanticObjectId] = None,
             runtime_options: dict = None,
@@ -97,6 +97,8 @@ class ChatTurnCoordinator:
         # 获取当前对话的 Agent
         session = await self._session_repo.get_session_for_user(session_id, user_id)
         agent = await self._agent_resolver.resolve(session.agent_id)
+        if agent is None:
+            raise ServiceException(ChatErrorCode.AGENT_NOT_FOUND)
 
         agent_spec = agent.spec
         memory_policy = agent_spec.memory_policy
@@ -163,6 +165,9 @@ class ChatTurnCoordinator:
         tool_context: dict[str, Any] = {
             "session_id": session_id,
             "user_id": user_id,
+            "agent_id": agent.agent_id,
+            "model_id": str(model_id),
+            "provider_id": str(provider_id) if provider_id else None,
         }
 
         # 构建Skill视图
@@ -260,10 +265,10 @@ class ChatTurnCoordinator:
                     else:
                         # 向 chat_record_messages 追加最终回复消息
                         chat_record_messages.append(event.final_assistant_message)
-                yield to_vercel_sse(event)
+                yield event
         except ServiceException as e:
             error("chat stream generation failed.", session_id=session_id, exc=e)
-            yield to_vercel_sse(ErrorEvent(error_text=str(e)))
+            yield ErrorEvent(error_text=str(e))
             return
 
         # 使用 FastAPI 的 BackgroundTasks 在响应返回给用户后，异步执行
@@ -299,4 +304,36 @@ class ChatTurnCoordinator:
                 background_tasks.add_task(
                     self._turn_finalizer.auto_generate_title,
                     session_id=session_id, user_id=user_id, user_query=user_query
+                )
+        else:
+            await self._turn_finalizer.send_token_billing(
+                user_id=user_id,
+                model_info=resolved_model_info,
+                token_usage=token_usage,
+                group_id=agent_spec.billing_group_id,
+            )
+            await self._turn_finalizer.persist_messages(
+                user_id=user_id,
+                session_id=session_id,
+                chat_record_messages=chat_record_messages,
+                memory_policy=memory_policy,
+            )
+            if (
+                memory_policy.enable_chat_memory
+                and memory_policy.enable_chat_memory_summary
+                and windowed_history_messages is not None
+                and windowed_history_messages.needs_compression
+            ):
+                await self._turn_finalizer.summarize_and_compress(
+                    session_id=session_id,
+                    windowed_history_messages=windowed_history_messages,
+                    chat_record_messages=chat_record_messages,
+                    existing_summary=session_summary,
+                    memory_policy=memory_policy,
+                )
+            if agent_spec.auto_generate_title:
+                await self._turn_finalizer.auto_generate_title(
+                    session_id=session_id,
+                    user_id=user_id,
+                    user_query=user_query,
                 )

@@ -23,17 +23,23 @@ from chat.core.persistence import (
     MongoMessageRepository,
     MongoModelRepository,
     MongoProviderRepository,
+    RedisAgentKey,
+    RedisAgentRepository,
     RedisHotContext,
+    RedisSubAgentMessageRepository,
+    RedisSubAgentSessionRepository,
 )
 from chat.application.chat_turn_coordinator import ChatTurnCoordinator
 from chat.application.agents import (
     DefaultAgentResolver,
 )
+from chat.application.agents.redis_resolver import RedisAgentResolver
 from chat.application.tools.skill_tools.utils.skill_matcher import DefaultSkillMatcher
 from chat.application.tools.skill_tools import LoadSkillAssetTool
 from chat.application.tools.skill_tools import LoadSkillTool
 from chat.application.tools.core import ToolRegistry
 from chat.application.tools.session_tools.get_historical_chat_messages_tool import GetHistoricalChatMessagesTool
+from chat.application.tools.subagent_tools import CallSubAgentTool, CreateSubAgentTool
 from chat.core.config.nacos import nacos_client_manager
 from chat.service_client import FileStorageClient, AIAssetClient, ResourceClient
 from common.cloud.service_discovery import ServiceDiscovery
@@ -52,6 +58,14 @@ def _build_registry(tool_providers: List[providers.Provider]) -> ToolRegistry:
     for provider in tool_providers:
         registry.register(provider)
     return registry
+
+
+def _subagent_key_factory(agent_id: str | None) -> RedisAgentKey:
+    return RedisAgentKey(user_id="*", namespace="*", agent_id=agent_id or "")
+
+
+def _subagent_coordinator_factory() -> ChatTurnCoordinator:
+    return container.subagent_chat_turn_coordinator()
 
 
 class Container(containers.DeclarativeContainer):
@@ -76,6 +90,9 @@ class Container(containers.DeclarativeContainer):
     message_repo = providers.Singleton(MongoMessageRepository)
     model_repo = providers.Singleton(MongoModelRepository)
     provider_repo = providers.Singleton(MongoProviderRepository)
+    redis_agent_repo = providers.Singleton(RedisAgentRepository)
+    subagent_session_repo = providers.Singleton(RedisSubAgentSessionRepository)
+    subagent_message_repo = providers.Singleton(RedisSubAgentMessageRepository)
     hot_context_repo = providers.Singleton(RedisHotContext)
 
     # 内部 RPC：Nacos 服务发现 + 通用 httpx 客户端 + file-storage typed facade
@@ -124,6 +141,11 @@ class Container(containers.DeclarativeContainer):
         ai_asset_client=ai_asset_client,
     )
     agent_resolver = providers.Singleton(DefaultAgentResolver)
+    subagent_agent_resolver = providers.Singleton(
+        RedisAgentResolver,
+        repository=redis_agent_repo,
+        key_factory=providers.Object(_subagent_key_factory),
+    )
     kafka_producer = providers.Singleton(
         KafkaProducerClient,
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
@@ -148,11 +170,24 @@ class Container(containers.DeclarativeContainer):
         resource_client=resource_client,
         file_loader=oss_file_loader,
     )
+    create_subagent_tool = providers.Singleton(
+        CreateSubAgentTool,
+        agent_repo=redis_agent_repo,
+        model_repo=model_repo,
+    )
+    call_subagent_tool = providers.Singleton(
+        CallSubAgentTool,
+        agent_repo=redis_agent_repo,
+        subagent_session_repo=subagent_session_repo,
+        subagent_coordinator_factory=providers.Object(_subagent_coordinator_factory),
+    )
 
     tool_providers = providers.List(
         search_history_tool,
         load_skill_tool,
         load_skill_asset_tool,
+        create_subagent_tool,
+        call_subagent_tool,
     )
 
     tool_registry = providers.Singleton(
@@ -176,6 +211,23 @@ class Container(containers.DeclarativeContainer):
         kafka_producer=kafka_producer,
         skill_matcher=skill_matcher,
         agent_resolver=agent_resolver,
+    )
+
+    subagent_chat_turn_coordinator = providers.Factory(
+        ChatTurnCoordinator,
+        llm_provider_resolver=llm_provider_resolver,
+        text_llm=litellm_adapter,
+        token_counter=token_counter,
+        memory=memory_provider,
+        model_repo=model_repo,
+        provider_repo=provider_repo,
+        session_repo=subagent_session_repo,
+        message_repo=subagent_message_repo,
+        hot_context_repo=hot_context_repo,
+        tool_registry=tool_registry,
+        kafka_producer=kafka_producer,
+        skill_matcher=skill_matcher,
+        agent_resolver=subagent_agent_resolver,
     )
 
 

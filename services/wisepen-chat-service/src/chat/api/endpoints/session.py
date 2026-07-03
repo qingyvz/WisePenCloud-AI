@@ -7,9 +7,9 @@ from chat.api.schemas.session import (
 )
 from chat.api.converters import convert_to_ui_messages
 from chat.application.agents import AgentResolver
+from chat.core.persistence import MongoSessionRepository, MongoMessageRepository
 from chat.domain.entities import ChatSession
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.repositories import SessionRepository, MessageRepository
 from chat.container import Container
 
 from common.security import require_login
@@ -24,7 +24,7 @@ router = APIRouter()
 async def get_session(
         session_id: str,
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
 ):
     session = await session_repo.get_session_for_user(session_id, user_id)
     return R.success(data=SessionResponse.from_entity(session))
@@ -35,7 +35,7 @@ async def get_session(
 async def create_session(
         req: CreateSessionRequest,
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
         agent_resolver: AgentResolver = Depends(Provide[Container.agent_resolver]),
 ):
     session = ChatSession(user_id=user_id, title=req.title or "New Chat")
@@ -55,7 +55,7 @@ async def list_sessions(
         page: int = Query(default=1, ge=1, description="页码，从 1 开始"),
         size: int = Query(default=20, ge=1, le=100, description="每页条数"),
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
 ):
     sessions, total = await session_repo.list_sessions_for_user(user_id, page=page, size=size)
     return R.success(data=PageResult.of(
@@ -69,7 +69,7 @@ async def list_sessions(
 async def delete_session(
         session_id: str,
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
 ):
     await session_repo.delete_session(session_id, user_id)
     return R.success()
@@ -82,8 +82,8 @@ async def get_session_messages(
         page: int = Query(default=1, ge=1, description="页码，从 1 开始（page=1 为最新回合）"),
         size: int = Query(default=20, ge=1, le=100, description="每页回合数"),
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
-        message_repo: MessageRepository = Depends(Provide[Container.message_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
+        message_repo: MongoMessageRepository = Depends(Provide[Container.message_repo]),
 ):
     await session_repo.get_session_for_user(session_id, user_id)
 
@@ -102,7 +102,7 @@ async def rename_session(
         session_id: str,
         req: RenameSessionRequest,
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
 ):
     session = await session_repo.rename_session(session_id, user_id, req.new_title or "New Chat")
     return R.success(data=SessionResponse.from_entity(session))
@@ -114,7 +114,7 @@ async def pin_session(
         session_id: str,
         req: PinSessionRequest,
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
 ):
     session = await session_repo.set_session_pinned(session_id, user_id, req.set_pin)
     return R.success(data=SessionResponse.from_entity(session))
@@ -126,8 +126,8 @@ async def set_session_agent(
         session_id: str,
         req: SetSessionAgentRequest,
         user_id: str = Depends(require_login),
-        session_repo: SessionRepository = Depends(Provide[Container.session_repo]),
-        message_repo: MessageRepository = Depends(Provide[Container.message_repo]),
+        session_repo: MongoSessionRepository = Depends(Provide[Container.session_repo]),
+        message_repo: MongoMessageRepository = Depends(Provide[Container.message_repo]),
         agent_resolver: AgentResolver = Depends(Provide[Container.agent_resolver]),
 ):
     await session_repo.get_session_for_user(session_id, user_id)

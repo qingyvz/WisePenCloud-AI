@@ -1,4 +1,4 @@
-from typing import Optional, List, Tuple
+from typing import List, Tuple
 from datetime import datetime, timezone
 
 from beanie import PydanticObjectId
@@ -31,7 +31,7 @@ class MongoSessionRepository(SessionRepository):
             raise ServiceException(ChatErrorCode.SESSION_NOT_FOUND)
         return session
 
-    async def get_session_attachments(self, session_id: str, user_id: str) -> Tuple[Optional[List[TemporaryAttachmentRef]], Optional[List[ResourceAttachmentRef]]]:
+    async def get_session_attachments(self, session_id: str, user_id: str) -> Tuple[List[TemporaryAttachmentRef], List[ResourceAttachmentRef]]:
         session = await self.get_session_for_user(session_id, user_id)
         temporary_refs = [ref for ref in session.temporary_attachment_refs if not ref.deleted]
         resource_attachments = [ref for ref in session.resource_attachment_refs if not ref.deleted]
@@ -61,6 +61,13 @@ class MongoSessionRepository(SessionRepository):
 
     async def rename_session(self, session_id: str, user_id: str, new_title: str) -> ChatSession:
         session = await self._safe_get_session(session_id, user_id)
+        session.title = new_title
+        session.updated_at = datetime.now(timezone.utc)
+        await session.save()
+        return session
+
+    async def update_session_title(self, session_id: str, new_title: str) -> ChatSession:
+        session = await self.get_session(session_id)
         session.title = new_title
         session.updated_at = datetime.now(timezone.utc)
         await session.save()
