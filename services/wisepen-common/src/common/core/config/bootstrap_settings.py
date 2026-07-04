@@ -1,5 +1,6 @@
 from typing import Literal, Optional
 from dotenv import find_dotenv
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -39,6 +40,7 @@ class BootstrapSettings(BaseSettings):
     NACOS_GROUP: str = "DEFAULT_GROUP"
     NACOS_USERNAME: Optional[str] = None
     NACOS_PASSWORD: Optional[str] = None
+    NACOS_CONFIG_DATA_ID: Optional[str] = Field(default=None, validation_alias="NACOS_DATA_ID")
 
     # 注册到 Nacos 时的本机 IP（可选）
     # 留空时由 nacos_client._resolve_host() 用 socket.gethostname 兜底，容器 / 多网卡场景下显式指定更稳。
@@ -47,6 +49,8 @@ class BootstrapSettings(BaseSettings):
     @property
     def NACOS_DATA_ID(self) -> str:
         """Nacos config data-id"""
+        if self.NACOS_CONFIG_DATA_ID:
+            return self.NACOS_CONFIG_DATA_ID
         return f"{self.SERVICE_NAME}-{self.PROFILE}.yaml"
 
     @property
